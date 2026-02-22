@@ -4,20 +4,32 @@ import os
 import time
 from contextlib import asynccontextmanager
 from datetime import datetime
+import sqlite3
+import uuid
 
 import joblib
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 from backend.models.request import SensorInput, RecommendationRequest, ReportRequest
 from backend.models.response import PredictionResponse
+from backend.models.work_order import WorkOrderRequest, WorkOrderResponse
 from backend.services.predictor import predict_fault
 from backend.services.gemini_service import gemini_service
 from backend.services.report_service import report_service
+from backend.services.stream_generator import generate_next_tick, BASE_VALUES
 
 logger = logging.getLogger("aims")
 
+def init_db():
+    os.makedirs("data", exist_ok=True)
+    conn = sqlite3.connect("data/cmms.db")
+    c = conn.cursor()
+    c.execute('''CREATE TABLE IF NOT EXISTS work_orders
+                 (id TEXT PRIMARY KEY, fault_type TEXT, description TEXT, priority TEXT, assigned_to TEXT, created_at TEXT)''')
+    conn.commit()
+    conn.close()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -31,11 +43,13 @@ async def lifespan(app: FastAPI):
     model_path = os.path.join(artifacts_dir, "lgbm_model.pkl")
     preprocessor_path = os.path.join(artifacts_dir, "preprocessor.pkl")
     explainer_path = os.path.join(artifacts_dir, "shap_explainer.pkl")
+    anomaly_model_path = os.path.join(artifacts_dir, "anomaly_model.pkl")
     
     try:
         app.state.model = joblib.load(model_path)
         app.state.preprocessor = joblib.load(preprocessor_path)
         app.state.shap_explainer = joblib.load(explainer_path)
+        app.state.anomaly_model = joblib.load(anomaly_model_path)
         print("✓ Model artifacts loaded successfully")
     except FileNotFoundError as e:
         print(f"⚠ Warning: Could not load model artifacts: {e}")
@@ -43,6 +57,10 @@ async def lifespan(app: FastAPI):
         app.state.model = None
         app.state.preprocessor = None
         app.state.shap_explainer = None
+        app.state.anomaly_model = None
+    
+    # Initialize SQLite for Work Orders
+    init_db()
     
     yield
     
@@ -108,7 +126,7 @@ async def predict(sensor_input: SensorInput):
     """
     try:
         # Check if model artifacts are loaded
-        if app.state.model is None or app.state.preprocessor is None or app.state.shap_explainer is None:
+        if app.state.model is None or app.state.preprocessor is None or app.state.shap_explainer is None or app.state.anomaly_model is None:
             raise HTTPException(
                 status_code=500,
                 detail="Model artifacts not loaded. Please ensure notebooks have been run to generate model files."
@@ -121,6 +139,7 @@ async def predict(sensor_input: SensorInput):
             model=app.state.model,
             preprocessor=app.state.preprocessor,
             shap_explainer=app.state.shap_explainer,
+            anomaly_model=app.state.anomaly_model,
         )
         
         return prediction_response
@@ -134,6 +153,47 @@ async def predict(sensor_input: SensorInput):
             status_code=500,
             detail=f"Prediction failed: {str(e)}"
         )
+
+
+@app.websocket("/ws/stream")
+async def websocket_endpoint(websocket: WebSocket):
+    """
+    WebSocket endpoint for real-time sensor data streaming.
+    Simulates live operating conditions and continuously pushes predictions.
+    """
+    await websocket.accept()
+    current_values = BASE_VALUES.copy()
+    
+    try:
+        while True:
+            # Generate next tick of sensor data
+            current_values = generate_next_tick(current_values)
+            sensor_input = SensorInput(**current_values)
+            
+            # Predict
+            prediction = await asyncio.to_thread(
+                predict_fault,
+                sensor_input=sensor_input,
+                model=app.state.model,
+                preprocessor=app.state.preprocessor,
+                shap_explainer=app.state.shap_explainer,
+                anomaly_model=app.state.anomaly_model,
+            )
+            
+            # Send payload
+            payload = {
+                "sensor_values": current_values,
+                "prediction": prediction.model_dump()
+            }
+            await websocket.send_json(payload)
+            
+            # Wait 1 second before next tick
+            await asyncio.sleep(1.0)
+            
+    except WebSocketDisconnect:
+        logger.info("Client disconnected from WebSocket stream")
+    except Exception as e:
+        logger.error(f"WebSocket error: {e}")
 
 
 @app.post("/recommend")
@@ -164,6 +224,36 @@ async def recommend(request: RecommendationRequest):
             status_code=500,
             detail=f"Recommendation generation failed: {str(e)}"
         )
+
+
+@app.post("/work-order", response_model=WorkOrderResponse)
+async def create_work_order(request: WorkOrderRequest):
+    """
+    Generate a CMMS Work Order and save it to the local SQLite database.
+    """
+    try:
+        ticket_id = f"WO-{str(uuid.uuid4())[:8].upper()}"
+        created_at = datetime.now().isoformat()
+        
+        # In a real system, we would connect to SAP, IBM Maximo, or Fiix
+        # Here we simulate the external CMMS by logging to our local SQLite db
+        conn = sqlite3.connect("data/cmms.db")
+        c = conn.cursor()
+        c.execute("INSERT INTO work_orders VALUES (?, ?, ?, ?, ?, ?)",
+                  (ticket_id, request.fault_type, request.description, request.priority, request.assigned_to, created_at))
+        conn.commit()
+        conn.close()
+        
+        logger.info(f"Generated Work Order {ticket_id} for {request.fault_type}")
+        
+        return WorkOrderResponse(
+            ticket_id=ticket_id,
+            status="success",
+            message="Work order successfully generated and synced with CMMS."
+        )
+    except Exception as e:
+        logger.error(f"Work order creation failed: {e}")
+        raise HTTPException(status_code=500, detail="Failed to create work order in CMMS.")
 
 
 @app.post("/report")

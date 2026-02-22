@@ -51,7 +51,7 @@ const RECOMMENDATIONS = {
     ]
 };
 
-const MaintenanceRecommendations = ({ predictionLabel, sensorData, shapValues, onRecommendationsReceived }) => {
+const MaintenanceRecommendations = ({ predictionLabel, sensorData, shapValues, onRecommendationsReceived, onCreateWorkOrder }) => {
     const [dynamicRecommendations, setDynamicRecommendations] = useState([]);
     const [loading, setLoading] = useState(false);
     const [isGemini, setIsGemini] = useState(false);
@@ -205,16 +205,57 @@ const MaintenanceRecommendations = ({ predictionLabel, sensorData, shapValues, o
                     )
                 )}
 
-                {isCritical && !isGemini && !loading && (
-                    <button
-                        className="gemini-enhance-btn"
-                        onClick={() => setGeminiRequested(true)}
-                        aria-label="Get AI-enhanced recommendations from Gemini"
-                    >
-                        <span className="gemini-icon" aria-hidden="true">✦</span>
-                        Enhance with Gemini AI
-                    </button>
-                )}
+
+                <div style={{ display: 'flex', gap: '10px', marginTop: '15px' }}>
+                    {isCritical && !isGemini && !loading && (
+                        <button
+                            className="gemini-enhance-btn"
+                            onClick={() => setGeminiRequested(true)}
+                            aria-label="Get AI-enhanced recommendations from Gemini"
+                            style={{ flex: 1 }}
+                        >
+                            <span className="gemini-icon" aria-hidden="true">✦</span>
+                            Enhance with Gemini AI
+                        </button>
+                    )}
+
+                    {recommendations.length > 0 && isCritical && !loading && (
+                        <button
+                            className="create-wo-btn"
+                            onClick={() => onCreateWorkOrder(predictionLabel, recommendations.join('\n'))}
+                            style={{
+                                flex: 1,
+                                background: 'transparent',
+                                border: '1px solid var(--accent, #4ade80)',
+                                color: 'var(--accent, #4ade80)',
+                                padding: '10px 15px',
+                                borderRadius: '4px',
+                                cursor: 'pointer',
+                                fontWeight: 'bold',
+                                transition: 'all 0.2s',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: '8px'
+                            }}
+                            onMouseOver={(e) => {
+                                e.currentTarget.style.background = 'rgba(74, 222, 128, 0.1)';
+                            }}
+                            onMouseOut={(e) => {
+                                e.currentTarget.style.background = 'transparent';
+                            }}
+                        >
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                                <polyline points="14 2 14 8 20 8"></polyline>
+                                <line x1="16" y1="13" x2="8" y2="13"></line>
+                                <line x1="16" y1="17" x2="8" y2="17"></line>
+                                <polyline points="10 9 9 9 8 9"></polyline>
+                            </svg>
+                            Create Work Order
+                        </button>
+                    )}
+                </div>
             </div>
         </div>
     );

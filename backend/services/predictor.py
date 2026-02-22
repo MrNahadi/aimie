@@ -81,7 +81,8 @@ def predict_fault(
     sensor_input: SensorInput,
     model: Any,
     preprocessor: Any,
-    shap_explainer: Any
+    shap_explainer: Any,
+    anomaly_model: Any = None
 ) -> PredictionResponse:
     """
     Perform fault prediction with SHAP explanations.
@@ -91,6 +92,7 @@ def predict_fault(
         model: Trained LightGBM classifier
         preprocessor: Fitted StandardScaler for feature transformation
         shap_explainer: Fitted SHAP TreeExplainer for computing explanations
+        anomaly_model: Fitted IsolationForest for novelty detection
     
     Returns:
         PredictionResponse containing prediction label, probabilities, and SHAP values
@@ -132,6 +134,45 @@ def predict_fault(
     prediction = model.predict(input_scaled)[0]
     probabilities = model.predict_proba(input_scaled)[0]
 
+    # Map numeric prediction to label string
+    prediction_label = FAULT_LABELS[int(prediction)]
+    confidence = float(probabilities[int(prediction)])
+
+    # ── Anomaly Detection and RUL Calculation ──────────────────
+    anomaly_score = 0.0
+    rul_hours = 5000.0
+    
+    if anomaly_model is not None:
+        # score_samples returns negative values where lower is more anomalous. 
+        # IsolationForest score_samples typical range runs from ~ -0.4 (normal) to -0.8+ (anomalous)
+        raw_score = anomaly_model.score_samples(input_df)[0]
+        # Mapping to 0-1 range where 1 is highly anomalous
+        anomaly_score = float(np.clip((-raw_score - 0.4) / 0.4, 0.0, 1.0))
+
+    # Base RUL dictionary based on fault type (estimated time to failure in hours)
+    base_rul_dict = {
+        "Normal": 5000.0,
+        "Fuel Injection Fault": 200.0,
+        "Cooling System Fault": 100.0,
+        "Turbocharger Fault": 150.0,
+        "Bearing Wear": 48.0,
+        "Lubrication Oil Degradation": 120.0,
+        "Air Intake Restriction": 300.0,
+        "Vibration Anomaly": 48.0
+    }
+    
+    base_hours = base_rul_dict.get(prediction_label, 500.0)
+    
+    if prediction_label == "Normal":
+        # If anomaly score is high but prediction is normal, RUL drops
+        rul_hours = base_hours * (1.0 - anomaly_score * 0.8)
+    else:
+        # If fault detected, confidence and anomaly score reduce RUL further
+        rul_hours = base_hours * (1.5 - confidence) * (1.0 - anomaly_score * 0.2)
+        
+    rul_hours = float(round(max(1.0, rul_hours), 1))
+    anomaly_score = float(round(anomaly_score, 3))
+
     t1 = time.perf_counter()
 
     # ── SHAP computation (the expensive part) ──────────────────────────
@@ -162,9 +203,7 @@ def predict_fault(
         shap_values_for_prediction = shap_values[int(prediction)][0, :]
     else:
         shap_values_for_prediction = shap_values[0, :, int(prediction)]
-    
-    # Map numeric prediction to label string
-    prediction_label = FAULT_LABELS[int(prediction)]
+
     
     # Format probabilities as dict with label strings as keys
     probabilities_dict = {
@@ -181,7 +220,9 @@ def predict_fault(
     return PredictionResponse(
         prediction_label=prediction_label,
         probabilities=probabilities_dict,
-        shap_values=shap_values_dict
+        shap_values=shap_values_dict,
+        anomaly_score=anomaly_score,
+        rul_hours=rul_hours
     )
 
 

@@ -5,6 +5,7 @@ import SystemHealthRadar from './components/SystemHealthRadar';
 import MaintenanceRecommendations from './components/MaintenanceRecommendations';
 import GlossarySidePanel from './components/GlossarySidePanel';
 import ExplainabilityModal from './components/ExplainabilityModal';
+import WorkOrderModal from './components/WorkOrderModal';
 import './App.css';
 
 function App() {
@@ -13,15 +14,21 @@ function App() {
     const [shapValues, setShapValues] = useState(null);
     const [sensorValues, setSensorValues] = useState(null);
     const [recommendations, setRecommendations] = useState(null);
+    const [anomalyScore, setAnomalyScore] = useState(null);
+    const [rulHours, setRulHours] = useState(null);
     const [error, setError] = useState(null);
     const [isGlossaryOpen, setIsGlossaryOpen] = useState(false);
     const [isExplainabilityOpen, setIsExplainabilityOpen] = useState(false);
+    const [isWorkOrderOpen, setIsWorkOrderOpen] = useState(false);
+    const [workOrderData, setWorkOrderData] = useState({ faultType: '', description: '' });
 
     const handlePredictionReceived = (predictionData, inputSensorValues) => {
         try {
             setPredictionLabel(predictionData.prediction_label);
             setProbabilities(predictionData.probabilities);
             setShapValues(predictionData.shap_values);
+            setAnomalyScore(predictionData.anomaly_score);
+            setRulHours(predictionData.rul_hours);
             setSensorValues(inputSensorValues);
             setRecommendations(null); // Reset recommendations on new prediction
             setError(null);
@@ -93,6 +100,8 @@ function App() {
                             sensorValues={sensorValues}
                             shapValues={shapValues}
                             recommendations={recommendations}
+                            anomalyScore={anomalyScore}
+                            rulHours={rulHours}
                             onViewDetails={() => setIsExplainabilityOpen(true)}
                             hasShapValues={!!shapValues}
                         />
@@ -102,6 +111,10 @@ function App() {
                         sensorData={sensorValues}
                         shapValues={shapValues}
                         onRecommendationsReceived={setRecommendations}
+                        onCreateWorkOrder={(faultType, desc) => {
+                            setWorkOrderData({ faultType, description: desc });
+                            setIsWorkOrderOpen(true);
+                        }}
                     />
                 </div>
             </div>
@@ -115,6 +128,13 @@ function App() {
                 isOpen={isExplainabilityOpen}
                 onClose={() => setIsExplainabilityOpen(false)}
                 shapValues={shapValues}
+            />
+
+            <WorkOrderModal
+                isOpen={isWorkOrderOpen}
+                onClose={() => setIsWorkOrderOpen(false)}
+                faultType={workOrderData.faultType}
+                description={workOrderData.description}
             />
         </div>
     );

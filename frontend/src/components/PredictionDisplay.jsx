@@ -1,7 +1,7 @@
 import React from 'react';
 import './PredictionDisplay.css';
 
-const PredictionDisplay = ({ probabilities, predictionLabel, sensorValues, shapValues, recommendations, onViewDetails, hasShapValues }) => {
+const PredictionDisplay = ({ probabilities, predictionLabel, sensorValues, shapValues, recommendations, anomalyScore, rulHours, onViewDetails, hasShapValues }) => {
     // Generate data for the chart from probabilities object
     const chartData = probabilities
         ? Object.entries(probabilities)
@@ -125,6 +125,20 @@ const PredictionDisplay = ({ probabilities, predictionLabel, sensorValues, shapV
                 <div className="confidence-display">
                     CONFIDENCE INTERVAL: <strong>{confidence}%</strong>
                 </div>
+
+                {rulHours !== undefined && rulHours !== null && (
+                    <div className="rul-display" style={{ marginTop: '10px', padding: '10px', background: 'rgba(0,0,0,0.2)', borderRadius: '4px', borderLeft: `3px solid ${rulHours < 100 ? '#f87171' : rulHours < 500 ? '#fbbf24' : '#4ade80'}` }}>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '1px' }}>Est. Remaining Useful Life</div>
+                        <div style={{ fontSize: '1.4rem', fontWeight: 'bold', color: 'var(--text-bright)' }}>{rulHours} <span style={{ fontSize: '0.9rem', color: 'var(--text-muted)' }}>Hours</span></div>
+                    </div>
+                )}
+
+                {anomalyScore !== undefined && anomalyScore !== null && (
+                    <div className="anomaly-display" style={{ marginTop: '5px', padding: '10px', background: 'rgba(0,0,0,0.2)', borderRadius: '4px', borderLeft: `3px solid ${anomalyScore > 0.7 ? '#f87171' : anomalyScore > 0.4 ? '#fbbf24' : '#4ade80'}` }}>
+                        <div style={{ fontSize: '0.8rem', color: 'var(--text-dim)', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '1px' }}>Unsupervised Anomaly Score</div>
+                        <div style={{ fontSize: '1.2rem', fontWeight: 'bold', color: 'var(--text-bright)' }}>{(anomalyScore * 100).toFixed(1)}%</div>
+                    </div>
+                )}
             </div>
 
             <div className="chart-section">

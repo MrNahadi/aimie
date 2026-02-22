@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import './SensorInputForm.css';
 
@@ -90,6 +90,42 @@ const SensorInputForm = ({ onPredictionReceived }) => {
     const [error, setError] = useState(null);
     const [currentScenarioIndex, setCurrentScenarioIndex] = useState({ normal: 0, minor: 0, critical: 0 });
     const [currentScenarioName, setCurrentScenarioName] = useState('Normal - Cruise');
+    const [isLiveMode, setIsLiveMode] = useState(false);
+    const wsRef = useRef(null);
+
+    useEffect(() => {
+        if (isLiveMode) {
+            setCurrentScenarioName('Live Data Stream');
+            wsRef.current = new WebSocket('ws://localhost:8000/ws/stream');
+            wsRef.current.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                if (data.sensor_values && data.prediction) {
+                    setSensorValues(data.sensor_values);
+                    if (onPredictionReceived) {
+                        onPredictionReceived(data.prediction, data.sensor_values);
+                    }
+                }
+            };
+            wsRef.current.onerror = (err) => {
+                console.error("WebSocket error:", err);
+                setError("Live stream connection error");
+                setIsLiveMode(false);
+            };
+            wsRef.current.onclose = () => {
+                console.log("WebSocket disconnected");
+            };
+        } else {
+            if (wsRef.current) {
+                wsRef.current.close();
+                wsRef.current = null;
+            }
+        }
+        return () => {
+            if (wsRef.current) {
+                wsRef.current.close();
+            }
+        };
+    }, [isLiveMode, onPredictionReceived]);
 
     const handleInputChange = (field, value) => {
         setSensorValues(prev => ({
@@ -100,6 +136,7 @@ const SensorInputForm = ({ onPredictionReceived }) => {
     };
 
     const loadScenario = (category) => {
+        if (isLiveMode) setIsLiveMode(false);
         const scenarios = PRESET_SCENARIOS[category];
         const currentIndex = currentScenarioIndex[category];
         const nextIndex = (currentIndex + 1) % scenarios.length;
@@ -216,13 +253,38 @@ const SensorInputForm = ({ onPredictionReceived }) => {
                     </div>
                 )}
 
-                <button
-                    type="submit"
-                    className="analyze-btn"
-                    disabled={loading}
-                >
-                    {loading ? 'Analyzing…' : 'Analyze'}
-                </button>
+                <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
+                    <button
+                        type="submit"
+                        className="analyze-btn"
+                        disabled={loading || isLiveMode}
+                        style={{ flex: 1, margin: 0, opacity: isLiveMode ? 0.5 : 1 }}
+                    >
+                        {loading ? 'Analyzing…' : 'Analyze'}
+                    </button>
+
+                    <button
+                        type="button"
+                        onClick={() => setIsLiveMode(!isLiveMode)}
+                        style={{
+                            flex: 1,
+                            border: '1px solid currentColor',
+                            background: isLiveMode ? 'rgba(34, 197, 94, 0.15)' : 'transparent',
+                            color: isLiveMode ? '#4ade80' : 'var(--accent)',
+                            padding: '0 var(--spacing-md)',
+                            fontWeight: '600',
+                            cursor: 'pointer',
+                            borderRadius: '4px',
+                            transition: 'all 0.2s',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center'
+                        }}
+                    >
+                        <span style={{ marginRight: '8px' }}>{isLiveMode ? '🔴' : '⚪'}</span>
+                        {isLiveMode ? 'STOP LIVE STREAM' : 'START LIVE STREAM'}
+                    </button>
+                </div>
             </form>
         </div>
     );

@@ -19,6 +19,14 @@ class PredictionResponse(BaseModel):
         ..., 
         description="Feature importance values for all 18 sensor features"
     )
+    anomaly_score: float = Field(
+        ...,
+        description="Unsupervised anomaly score (higher means more anomalous)"
+    )
+    rul_hours: float = Field(
+        ...,
+        description="Estimated Remaining Useful Life in hours before critical failure"
+    )
     
     class Config:
         json_schema_extra = {
@@ -53,6 +61,8 @@ class PredictionResponse(BaseModel):
                     "Cylinder3_Exhaust_Temp": 0.03,
                     "Cylinder4_Pressure": 0.04,
                     "Cylinder4_Exhaust_Temp": 0.03
-                }
+                },
+                "anomaly_score": 0.05,
+                "rul_hours": 4800.0
             }
         }
